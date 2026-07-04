@@ -53,11 +53,11 @@ const routes: IRoute[] = [
     name: "Dashboard",
     exact: true,
   },
-  {
-    path: "/icw/events",
-    icon: CalendarDays,
-    name: "Events",
-  },
+  // {
+  //   path: "/icw/events",
+  //   icon: CalendarDays,
+  //   name: "Events",
+  // },
 
   //  {
   //   icon: PenIcon,
@@ -97,30 +97,30 @@ const routes: IRoute[] = [
   {
     path: "/icw/registration",
     icon: PenIcon,
-    name: "Registration",
+    name: "Registrations",
   },
-    {
-    path: "/icw/accreditation",
-    icon: BadgeCheck,
-    name: "Accreditation",
-  },
+  //   {
+  //   path: "/icw/accreditation",
+  //   icon: BadgeCheck,
+  //   name: "Accreditation",
+  // },
 
-    {
-    path: "/icw/resources",
-    icon: BadgeCheck,
-    name: "Resource Mgt.",
-  },
+  //   {
+  //   path: "/icw/resources",
+  //   icon: BadgeCheck,
+  //   name: "Resource Mgt.",
+  // },
 
-  {
-    path: "/icw/certificates",
-    icon: AwardIcon,
-    name: "Certificates Mgt.",
-  },
-  {
-    path: "/icw/sponsors_and_partners",
-    icon: ClipboardList,
-    name: "Sponsors & Partners",
-  },
+  // {
+  //   path: "/icw/certificates",
+  //   icon: AwardIcon,
+  //   name: "Certificates Mgt.",
+  // },
+  // {
+  //   path: "/icw/sponsors_and_partners",
+  //   icon: ClipboardList,
+  //   name: "Sponsors & Partners",
+  // },
   // {
   //   path: "/icw/scanner",
   //   icon: UtensilsCrossed,
@@ -150,11 +150,11 @@ const routes: IRoute[] = [
   //   name: "Exit Management",
   // },
 
-  {
-    path: "incident-report",
-    icon: AlertTriangle,
-    name: "Incident Reporting",
-  },
+  // {
+  //   path: "incident-report",
+  //   icon: AlertTriangle,
+  //   name: "Incident Reporting",
+  // },
 ];
 
 export type { IRoute };

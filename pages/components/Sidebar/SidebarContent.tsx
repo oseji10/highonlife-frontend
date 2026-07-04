@@ -96,7 +96,7 @@ export default function SidebarContent({ linkClicked }: SidebarContentProps) {
           }}
         >
           <Image
-            src="/assets/img/onco-connect.svg"
+            src="/assets/img/ticketa.svg"
             alt="OncoConnect Logo"
             width={350}
             height={150}

@@ -548,7 +548,7 @@ export default function AwarenessWalkRegistrationPage() {
         {/* Footer */}
         <div className="mt-8 text-center text-sm text-gray-400 dark:text-gray-500">
           <p>
-            © 2026 Development Edge for Capacity Building and Health Advancement Foundation, in
+            © 2026 DevEdge for Capacity Building and Health Advancement Foundation, in
             collaboration with the National Drug Law Enforcement Agency (NDLEA).
           </p>
         </div>

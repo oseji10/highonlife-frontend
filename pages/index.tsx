@@ -76,7 +76,7 @@ export default function LoginPage() {
               <div className="mb-8 text-center md:text-left">
                 <div className="flex justify-center md:justify-start mb-4">
                   <Image
-                    src="/assets/img/onco-connect.svg"
+                    src="/assets/img/ticketa.svg"
                     alt="Ticketa Logo"
                     width={350}
                     height={100}

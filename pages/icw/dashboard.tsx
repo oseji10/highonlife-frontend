@@ -1,250 +1,95 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
 import Layout from "../containers/Layout";
 import {
   CalendarDays,
   MapPin,
   Users,
   UserCheck,
-  UserX,
-  AlertTriangle,
-  ClipboardList,
-  Building2,
-  CheckCircle2,
-  KeyRound,
-  FileSignature,
-  ShieldAlert,
+  HelpCircle,
+  Sparkles,
+  Footprints,
+  Ticket,
+  ShieldCheck,
+  Mail,
 } from "lucide-react";
 import api from "@/lib/api";
 
-// ── Types ─────────────────────────────────────────────────────────────────────
+// ─── Brand color ────────────────────────────────────────────────────────────
+const BRAND = "#8892E7";
 
-type SupervisorRow = {
-  supervisorId: number;
-  supervisorName: string;
-  attendanceCount: number;
-  status: "High Activity" | "Active" | "Low Activity";
+// ─── Types ────────────────────────────────────────────────────────────────────
+
+type BreakdownItem = { label: string; count: number };
+
+type RecentRegistration = {
+  referenceNumber: string;
+  fullName: string;
+  email: string;
+  attending: string;
+  createdAt: string;
 };
 
-type TrendPoint = {
-  date: string;
-  present: number;
-  absent: number;
+type EventSummaryBase = {
+  totalRegistrations: number;
+  capacity: number;
+  attendingYes: number;
+  attendingMaybe: number;
+  ageRangeBreakdown: BreakdownItem[];
+  recentRegistrations: RecentRegistration[];
 };
 
-type IncidentRow = {
-  category: string;
-  count: number;
+type LivingRoomSummary = EventSummaryBase & {
+  genderBreakdown: BreakdownItem[];
+  descriptionBreakdown: BreakdownItem[];
+  hearAboutBreakdown: BreakdownItem[];
+  photoConsentBreakdown: BreakdownItem[];
 };
 
-type RoomMetric = {
-  metric: string;
-  value: string | number;
-};
-
-type DashboardOverviewStat = {
-  title: string;
-  value: string;
-  note?: string;
-  iconKey?: string;
-  iconWrapperClass?: string;
-  iconClassName?: string;
+type AwarenessWalkSummary = EventSummaryBase & {
+  registeringAsBreakdown: BreakdownItem[];
+  tshirtSizeBreakdown: BreakdownItem[];
 };
 
 type DashboardPayload = {
-  dashboardDate: string;
-  dayName: string;
-  programme: string;
-  venue: string;
-  period: string;
-  overviewStats: DashboardOverviewStat[];
-  supervisorRows: SupervisorRow[];
-  incidentSnapshot: IncidentRow[];
-  roomMetrics: RoomMetric[];
-  coordinatorNotes: string[];
+  livingRoom: LivingRoomSummary;
+  awarenessWalk: AwarenessWalkSummary;
 };
 
 type ApiResponse = {
   data?: DashboardPayload;
-  dashboardDate?: string;
-  dayName?: string;
-  programme?: string;
-  venue?: string;
-  period?: string;
-  overviewStats?: DashboardOverviewStat[];
-  supervisorRows?: SupervisorRow[];
-  incidentSnapshot?: IncidentRow[];
-  roomMetrics?: RoomMetric[];
-  coordinatorNotes?: string[];
+} & Partial<DashboardPayload>;
+
+// ─── Empty fallbacks ────────────────────────────────────────────────────────
+
+const EMPTY_LIVING_ROOM: LivingRoomSummary = {
+  totalRegistrations: 0,
+  capacity: 50,
+  attendingYes: 0,
+  attendingMaybe: 0,
+  ageRangeBreakdown: [],
+  genderBreakdown: [],
+  descriptionBreakdown: [],
+  hearAboutBreakdown: [],
+  photoConsentBreakdown: [],
+  recentRegistrations: [],
 };
 
-// ── Helpers ───────────────────────────────────────────────────────────────────
-
-function getTodayInputValue() {
-  const today = new Date();
-  const year = today.getFullYear();
-  const month = `${today.getMonth() + 1}`.padStart(2, "0");
-  const day = `${today.getDate()}`.padStart(2, "0");
-  return `${year}-${month}-${day}`;
-}
-
-function getStat(stats: DashboardOverviewStat[], title: string): number {
-  const raw = stats.find((s) => s.title === title)?.value ?? "0";
-  return Number(raw.replace(/[^0-9.]/g, "")) || 0;
-}
-
-function getRoomMetricIcon(metric: string) {
-  const n = metric.toLowerCase();
-  if (n.includes("assign"))
-    return <Users className="w-5 h-5 text-emerald-700 dark:text-emerald-100" />;
-  if (n.includes("check"))
-    return <CheckCircle2 className="w-5 h-5 text-emerald-700 dark:text-emerald-100" />;
-  if (n.includes("ack"))
-    return <FileSignature className="w-5 h-5 text-blue-700 dark:text-blue-100" />;
-  if (n.includes("key"))
-    return <KeyRound className="w-5 h-5 text-violet-700 dark:text-violet-100" />;
-  if (n.includes("issue") || n.includes("flag"))
-    return <ShieldAlert className="w-5 h-5 text-amber-700 dark:text-amber-100" />;
-  return <Building2 className="w-5 h-5 text-slate-700 dark:text-slate-100" />;
-}
-
-// Accent colour map for the secondary overview stat cards
-const ACCENT_MAP: Record<string, string> = {
-  "Accredited Male": "#6366f1",
-  "Accredited Female": "#ec4899",
-  "Males Present": "#0ea5e9",
-  "Females Present": "#f472b6",
-  "Attendance %": "#059669",
-  "Incidents for Date": "#f59e0b",
-  // "Rooms Checked for Date": "#8b5cf6",
-  "Meals (Unique)": "#14b8a6",
+const EMPTY_AWARENESS_WALK: AwarenessWalkSummary = {
+  totalRegistrations: 0,
+  capacity: 100,
+  attendingYes: 0,
+  attendingMaybe: 0,
+  ageRangeBreakdown: [],
+  registeringAsBreakdown: [],
+  tshirtSizeBreakdown: [],
+  recentRegistrations: [],
 };
 
-// Stats shown as large KPI cards at the top — excluded from the secondary grid
-const TOP_KPI_TITLES = new Set([
-  "Total Accredited Participants",
-  "Total Present for Selected Date",
-  "Total Absent for Selected Date",
-  "Open Incidents",
-]);
+// ─── Chart helpers (Chart.js via CDN, same pattern used elsewhere) ─────────
 
-// ── Sub-components ────────────────────────────────────────────────────────────
-
-function SupervisorActivityBadge({ status }: { status: string }) {
-  if (status === "High Activity")
-    return (
-      <span className="inline-block text-[10px] font-medium px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-200">
-        High
-      </span>
-    );
-  if (status === "Active")
-    return (
-      <span className="inline-block text-[10px] font-medium px-2 py-0.5 rounded-full bg-blue-100 text-blue-800 dark:bg-blue-900/40 dark:text-blue-200">
-        Active
-      </span>
-    );
-  return (
-    <span className="inline-block text-[10px] font-medium px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200">
-      Low
-    </span>
-  );
-}
-
-function KpiCard({
-  label,
-  value,
-  note,
-  accentColor,
-  icon,
-  onClick,
-}: {
-  label: string;
-  value: string | number;
-  note?: string;
-  accentColor: string;
-  icon: React.ReactNode;
-  onClick?: () => void;
-}) {
-  const inner = (
-    <>
-      <div
-        className="absolute top-0 left-0 w-1 h-full rounded-l-2xl"
-        style={{ background: accentColor }}
-      />
-      <div className="flex items-start justify-between gap-3">
-        <div className="pl-2">
-          <p className="text-xs uppercase tracking-wide font-medium text-gray-500 dark:text-gray-400 mb-2">
-            {label}
-          </p>
-          <h3 className="text-3xl font-bold text-gray-900 dark:text-white leading-none">
-            {value}
-          </h3>
-          {note && (
-            <p className="mt-1.5 text-xs text-gray-400 dark:text-gray-500">{note}</p>
-          )}
-        </div>
-        <div
-          className="shrink-0 w-11 h-11 rounded-xl flex items-center justify-center"
-          style={{ background: accentColor + "20" }}
-        >
-          {icon}
-        </div>
-      </div>
-    </>
-  );
-
-  const base =
-    "relative overflow-hidden rounded-2xl bg-white dark:bg-gray-800 border border-gray-100 dark:border-gray-700 shadow-sm p-5 w-full text-left transition";
-  const clickable =
-    "cursor-pointer hover:-translate-y-0.5 hover:shadow-md hover:border-emerald-200 dark:hover:border-emerald-700/50 focus:outline-none focus:ring-2 focus:ring-emerald-500";
-
-  if (onClick) {
-    return (
-      <button type="button" onClick={onClick} className={`${base} ${clickable}`}>
-        {inner}
-      </button>
-    );
-  }
-  return <div className={base}>{inner}</div>;
-}
-
-function SmallInfoCard({
-  label,
-  value,
-  icon,
-}: {
-  label: string;
-  value: string;
-  icon: React.ReactNode;
-}) {
-  return (
-    <div className="rounded-xl border border-white/20 bg-white/90 dark:bg-white/10 shadow-sm p-3 backdrop-blur-sm">
-      <div className="flex items-center gap-3">
-        <div className="w-9 h-9 rounded-lg bg-emerald-100 dark:bg-emerald-900/40 flex items-center justify-center shrink-0 text-black dark:text-emerald-300">
-          {icon}
-        </div>
-        <div className="min-w-0">
-          <p className="text-[10px] uppercase tracking-wide text-gray-500 dark:text-white/50">
-            {label}
-          </p>
-          <p className="text-xs font-semibold text-gray-900 dark:text-white truncate">
-            {value}
-          </p>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-// ── Chart helpers ─────────────────────────────────────────────────────────────
-
-function useChart(
-  ref: React.RefObject<HTMLCanvasElement>,
-  config: object,
-  deps: any[]
-) {
+function useChart(ref: React.RefObject<HTMLCanvasElement>, config: object, deps: any[]) {
   const chartRef = useRef<any>(null);
   useEffect(() => {
     if (!ref.current) return;
@@ -262,7 +107,10 @@ function useChart(
 
 function ChartScriptLoader({ onLoad }: { onLoad: () => void }) {
   useEffect(() => {
-    if ((window as any).Chart) { onLoad(); return; }
+    if ((window as any).Chart) {
+      onLoad();
+      return;
+    }
     const s = document.createElement("script");
     s.src = "https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js";
     s.onload = onLoad;
@@ -271,53 +119,283 @@ function ChartScriptLoader({ onLoad }: { onLoad: () => void }) {
   return null;
 }
 
-// ── Page ──────────────────────────────────────────────────────────────────────
+const BAR_PALETTE = ["#8892E7", "#a7afef", "#5b66d9", "#c7ccf5", "#4b53b0", "#e0e3fb", "#333d9e", "#f0f1fd"];
+
+function barConfig(items: BreakdownItem[], horizontal = false, tickColor = "#6b7280", gridColor = "rgba(0,0,0,.06)") {
+  return {
+    type: "bar",
+    data: {
+      labels: items.map((i) => i.label),
+      datasets: [
+        {
+          data: items.map((i) => i.count),
+          backgroundColor: items.map((_, idx) => BAR_PALETTE[idx % BAR_PALETTE.length]),
+          borderRadius: 4,
+          barPercentage: 0.6,
+        },
+      ],
+    },
+    options: {
+      indexAxis: horizontal ? "y" : "x",
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: { legend: { display: false } },
+      scales: {
+        x: {
+          ticks: { color: tickColor, font: { size: 10 } },
+          grid: { display: !horizontal, color: gridColor },
+          border: { display: false },
+        },
+        y: {
+          ticks: { color: tickColor, font: { size: 10 } },
+          grid: { display: horizontal, color: gridColor },
+          border: { display: false },
+        },
+      },
+    },
+  };
+}
+
+function donutConfig(yes: number, maybe: number) {
+  return {
+    type: "doughnut",
+    data: {
+      labels: ["Yes", "Maybe"],
+      datasets: [
+        {
+          data: [yes, maybe],
+          backgroundColor: [BRAND, "#d7dafa"],
+          borderWidth: 0,
+          hoverOffset: 4,
+        },
+      ],
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      cutout: "68%",
+      plugins: {
+        legend: { display: false },
+        tooltip: { callbacks: { label: (ctx: any) => ` ${ctx.label}: ${ctx.raw}` } },
+      },
+    },
+  };
+}
+
+// ─── Sub-components ────────────────────────────────────────────────────────
+
+function SmallInfoCard({ label, value, icon }: { label: string; value: string; icon: React.ReactNode }) {
+  return (
+    <div className="rounded-xl border border-white/20 bg-white/90 dark:bg-white/10 shadow-sm p-3 backdrop-blur-sm">
+      <div className="flex items-center gap-3">
+        <div
+          className="w-9 h-9 rounded-lg flex items-center justify-center shrink-0"
+          style={{ backgroundColor: `${BRAND}26`, color: BRAND }}
+        >
+          {icon}
+        </div>
+        <div className="min-w-0">
+          <p className="text-[10px] uppercase tracking-wide text-gray-500 dark:text-white/50">{label}</p>
+          <p className="text-xs font-semibold text-gray-900 dark:text-white truncate">{value}</p>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function KpiCard({
+  label,
+  value,
+  note,
+  icon,
+}: {
+  label: string;
+  value: string | number;
+  note?: string;
+  icon: React.ReactNode;
+}) {
+  return (
+    <div className="relative overflow-hidden rounded-2xl bg-white dark:bg-gray-800 border border-gray-100 dark:border-gray-700 shadow-sm p-5">
+      <div className="absolute top-0 left-0 w-1 h-full" style={{ backgroundColor: BRAND }} />
+      <div className="flex items-start justify-between gap-3">
+        <div className="pl-2">
+          <p className="text-xs uppercase tracking-wide font-medium text-gray-500 dark:text-gray-400 mb-2">
+            {label}
+          </p>
+          <h3 className="text-3xl font-bold text-gray-900 dark:text-white leading-none">{value}</h3>
+          {note && <p className="mt-1.5 text-xs text-gray-400 dark:text-gray-500">{note}</p>}
+        </div>
+        <div
+          className="shrink-0 w-11 h-11 rounded-xl flex items-center justify-center"
+          style={{ backgroundColor: `${BRAND}20`, color: BRAND }}
+        >
+          {icon}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function CapacityCard({ label, filled, capacity }: { label: string; filled: number; capacity: number }) {
+  const pct = capacity > 0 ? Math.min(100, Math.round((filled / capacity) * 100)) : 0;
+  const isFull = filled >= capacity;
+
+  return (
+    <div className="rounded-2xl bg-white dark:bg-gray-800 border border-gray-100 dark:border-gray-700 shadow-sm p-5">
+      <div className="flex items-center justify-between mb-2">
+        <p className="text-xs uppercase tracking-wide font-medium text-gray-500 dark:text-gray-400">{label}</p>
+        <span
+          className="text-[10px] font-semibold px-2 py-0.5 rounded-full"
+          style={
+            isFull
+              ? { backgroundColor: "#fee2e2", color: "#b91c1c" }
+              : { backgroundColor: `${BRAND}20`, color: BRAND }
+          }
+        >
+          {isFull ? "Full" : `${pct}% filled`}
+        </span>
+      </div>
+      <div className="flex items-end justify-between mb-3">
+        <h3 className="text-3xl font-bold text-gray-900 dark:text-white leading-none">
+          {filled}
+          <span className="text-base font-medium text-gray-400 dark:text-gray-500"> / {capacity}</span>
+        </h3>
+      </div>
+      <div className="w-full h-2 rounded-full bg-gray-100 dark:bg-gray-700 overflow-hidden">
+        <div
+          className="h-full rounded-full transition-all"
+          style={{ width: `${pct}%`, backgroundColor: isFull ? "#ef4444" : BRAND }}
+        />
+      </div>
+    </div>
+  );
+}
+
+function ChartCard({
+  title,
+  subtitle,
+  canvasRef,
+  ariaLabel,
+  empty,
+  legend,
+}: {
+  title: string;
+  subtitle?: string;
+  canvasRef: React.RefObject<HTMLCanvasElement>;
+  ariaLabel: string;
+  empty: boolean;
+  legend?: { color: string; label: string }[];
+}) {
+  return (
+    <div className="rounded-2xl bg-white dark:bg-gray-800 border border-gray-100 dark:border-gray-700 shadow-sm p-5">
+      <h3 className="text-sm font-medium text-gray-900 dark:text-white">{title}</h3>
+      {subtitle && <p className="text-xs text-gray-500 dark:text-gray-400 mb-4">{subtitle}</p>}
+      {empty ? (
+        <div className="h-44 flex items-center justify-center text-xs text-gray-400 dark:text-gray-500">
+          No data yet.
+        </div>
+      ) : (
+        <div className="relative h-44">
+          <canvas ref={canvasRef} role="img" aria-label={ariaLabel} />
+        </div>
+      )}
+      {legend && !empty && (
+        <div className="mt-3 flex flex-wrap justify-center gap-4 text-xs text-gray-500 dark:text-gray-400">
+          {legend.map((item) => (
+            <span key={item.label} className="flex items-center gap-1.5">
+              <span className="w-2.5 h-2.5 rounded-sm shrink-0" style={{ background: item.color }} />
+              {item.label}
+            </span>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function RecentRegistrationsTable({ rows }: { rows: RecentRegistration[] }) {
+  if (rows.length === 0) {
+    return <p className="text-xs text-gray-400 dark:text-gray-500 py-8 text-center">No registrations yet.</p>;
+  }
+  return (
+    <div className="overflow-x-auto">
+      <table className="w-full text-xs">
+        <thead>
+          <tr className="text-left text-gray-400 dark:text-gray-500 uppercase tracking-wide">
+            <th className="pb-2 pr-4 font-medium">Reference</th>
+            <th className="pb-2 pr-4 font-medium">Name</th>
+            <th className="pb-2 pr-4 font-medium">Email</th>
+            <th className="pb-2 pr-4 font-medium">Attending</th>
+            <th className="pb-2 font-medium">Registered</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row) => (
+            <tr key={row.referenceNumber} className="border-t border-gray-100 dark:border-gray-700">
+              <td className="py-2 pr-4 font-mono text-gray-700 dark:text-gray-300">{row.referenceNumber}</td>
+              <td className="py-2 pr-4 text-gray-900 dark:text-white font-medium">{row.fullName}</td>
+              <td className="py-2 pr-4 text-gray-500 dark:text-gray-400 truncate max-w-[160px]">{row.email}</td>
+              <td className="py-2 pr-4">
+                <span
+                  className="text-[10px] font-semibold px-2 py-0.5 rounded-full"
+                  style={
+                    row.attending === "Yes"
+                      ? { backgroundColor: `${BRAND}20`, color: BRAND }
+                      : { backgroundColor: "#fef3c7", color: "#92400e" }
+                  }
+                >
+                  {row.attending}
+                </span>
+              </td>
+              <td className="py-2 text-gray-500 dark:text-gray-400">{row.createdAt}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+// ─── Page ──────────────────────────────────────────────────────────────────
 
 export default function Dashboard() {
-  const router = useRouter();
-
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState("");
-  const [selectedDate, setSelectedDate] = useState(getTodayInputValue());
-  const [dashboardData, setDashboardData] = useState<DashboardPayload | null>(null);
-  const [trend, setTrend] = useState<TrendPoint[]>([]);
   const [chartReady, setChartReady] = useState(false);
+  const [livingRoom, setLivingRoom] = useState<LivingRoomSummary>(EMPTY_LIVING_ROOM);
+  const [awarenessWalk, setAwarenessWalk] = useState<AwarenessWalkSummary>(EMPTY_AWARENESS_WALK);
 
-  const donutRef = useRef<HTMLCanvasElement>(null);
-  const genderRef = useRef<HTMLCanvasElement>(null);
-  const opsRef = useRef<HTMLCanvasElement>(null);
-  const trendRef = useRef<HTMLCanvasElement>(null);
-  const supBarRef = useRef<HTMLCanvasElement>(null);
+  // Living Room chart refs
+  const lrAttendingRef = useRef<HTMLCanvasElement>(null);
+  const lrAgeRef = useRef<HTMLCanvasElement>(null);
+  const lrGenderRef = useRef<HTMLCanvasElement>(null);
+  const lrDescriptionRef = useRef<HTMLCanvasElement>(null);
+  const lrHearAboutRef = useRef<HTMLCanvasElement>(null);
+  const lrConsentRef = useRef<HTMLCanvasElement>(null);
 
-  // ── Normalise API payload ─────────────────────────────────────────────────
+  // Awareness Walk chart refs
+  const awAttendingRef = useRef<HTMLCanvasElement>(null);
+  const awAgeRef = useRef<HTMLCanvasElement>(null);
+  const awRegisteringAsRef = useRef<HTMLCanvasElement>(null);
+  const awTshirtRef = useRef<HTMLCanvasElement>(null);
 
   const normalizePayload = (raw: ApiResponse): DashboardPayload => {
     const payload = raw?.data ?? raw;
     return {
-      dashboardDate: payload?.dashboardDate ?? "--",
-      dayName: payload?.dayName ?? "--",
-      programme: payload?.programme ?? "--",
-      venue: payload?.venue ?? "--",
-      period: payload?.period ?? "--",
-      overviewStats: Array.isArray(payload?.overviewStats) ? payload.overviewStats : [],
-      supervisorRows: Array.isArray(payload?.supervisorRows) ? payload.supervisorRows : [],
-      incidentSnapshot: Array.isArray(payload?.incidentSnapshot) ? payload.incidentSnapshot : [],
-      roomMetrics: Array.isArray(payload?.roomMetrics) ? payload.roomMetrics : [],
-      coordinatorNotes: Array.isArray(payload?.coordinatorNotes) ? payload.coordinatorNotes : [],
+      livingRoom: { ...EMPTY_LIVING_ROOM, ...(payload?.livingRoom ?? {}) },
+      awarenessWalk: { ...EMPTY_AWARENESS_WALK, ...(payload?.awarenessWalk ?? {}) },
     };
   };
 
-  // ── Fetchers ──────────────────────────────────────────────────────────────
-
-  const fetchDashboard = async (date?: string, isRefresh = false) => {
+  const fetchDashboard = async (isRefresh = false) => {
     try {
       isRefresh ? setRefreshing(true) : setLoading(true);
       setError("");
-      const response = await api.get<ApiResponse>("dashboard/issam-central", {
-        params: { date: date || selectedDate },
-      });
-      setDashboardData(normalizePayload(response.data));
+      const response = await api.get<ApiResponse>("dashboard/high-on-life");
+      const payload = normalizePayload(response.data);
+      setLivingRoom(payload.livingRoom);
+      setAwarenessWalk(payload.awarenessWalk);
     } catch (err: any) {
       setError(err?.response?.data?.message || "Failed to load dashboard data.");
     } finally {
@@ -326,186 +404,71 @@ export default function Dashboard() {
     }
   };
 
-  const fetchTrend = async () => {
-    try {
-      const response = await api.get<{ data: TrendPoint[] }>(
-        "dashboard/issam-central/attendance-trend",
-        { params: { periodStart: "2026-03-24", periodEnd: "2026-03-30" } }
-      );
-      setTrend(response.data.data ?? []);
-    } catch {
-      // non-critical
-    }
-  };
-
   useEffect(() => {
-    fetchDashboard(selectedDate);
-    fetchTrend();
+    fetchDashboard();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // ── Derived values ────────────────────────────────────────────────────────
+  const isDark = typeof window !== "undefined" && window.matchMedia("(prefers-color-scheme: dark)").matches;
+  const tickColor = isDark ? "#9ca3af" : "#6b7280";
+  const gridColor = isDark ? "rgba(255,255,255,.06)" : "rgba(0,0,0,.06)";
 
-  const stats          = dashboardData?.overviewStats  ?? [];
-  const supervisorRows = dashboardData?.supervisorRows ?? [];
-  const incidentSnapshot = dashboardData?.incidentSnapshot ?? [];
-  const roomMetrics    = dashboardData?.roomMetrics    ?? [];
-  const coordinatorNotes = dashboardData?.coordinatorNotes ?? [];
+  // ── Combined overview (derived) ──────────────────────────────────────────
 
-  const dashboardDate = dashboardData?.dashboardDate ?? "--";
-  const dayName       = dashboardData?.dayName       ?? "--";
-  const programme     = dashboardData?.programme     ?? "--";
-  const venue         = dashboardData?.venue         ?? "--";
-  const period        = dashboardData?.period        ?? "--";
+  const totalRegistrations = livingRoom.totalRegistrations + awarenessWalk.totalRegistrations;
+  const totalCapacity = livingRoom.capacity + awarenessWalk.capacity;
+  const totalSpotsRemaining = Math.max(0, totalCapacity - totalRegistrations);
+  const totalAttendingYes = livingRoom.attendingYes + awarenessWalk.attendingYes;
 
-  const present       = getStat(stats, "Total Present for Selected Date");
-  const absent        = getStat(stats, "Total Absent for Selected Date");
-  const total         = getStat(stats, "Total Accredited Participants");
-  const accMale       = getStat(stats, "Accredited Male");
-  const accFemale     = getStat(stats, "Accredited Female");
-  const malePresent   = getStat(stats, "Males Present");
-  const femalePresent = getStat(stats, "Females Present");
-  const openIncidents = getStat(stats, "Open Incidents");
-  const meals         = getStat(stats, "Meals (Unique)");
-  const attendancePct = total > 0 ? Math.round((present / total) * 100) + "%" : "0%";
+  // ── Living Room charts ───────────────────────────────────────────────────
 
-  const roomsAssigned = roomMetrics.find((r) => r.metric.toLowerCase().includes("assign"))?.value ?? 0;
-  const roomsChecked  = roomMetrics.find((r) => r.metric.toLowerCase().includes("check"))?.value  ?? 0;
+  useChart(
+    lrAttendingRef,
+    donutConfig(livingRoom.attendingYes, livingRoom.attendingMaybe),
+    [livingRoom.attendingYes, livingRoom.attendingMaybe, chartReady]
+  );
+  useChart(lrAgeRef, barConfig(livingRoom.ageRangeBreakdown, false, tickColor, gridColor), [
+    livingRoom.ageRangeBreakdown,
+    chartReady,
+  ]);
+  useChart(lrGenderRef, barConfig(livingRoom.genderBreakdown, false, tickColor, gridColor), [
+    livingRoom.genderBreakdown,
+    chartReady,
+  ]);
+  useChart(lrDescriptionRef, barConfig(livingRoom.descriptionBreakdown, true, tickColor, gridColor), [
+    livingRoom.descriptionBreakdown,
+    chartReady,
+  ]);
+  useChart(lrHearAboutRef, barConfig(livingRoom.hearAboutBreakdown, false, tickColor, gridColor), [
+    livingRoom.hearAboutBreakdown,
+    chartReady,
+  ]);
+  useChart(lrConsentRef, barConfig(livingRoom.photoConsentBreakdown, false, tickColor, gridColor), [
+    livingRoom.photoConsentBreakdown,
+    chartReady,
+  ]);
 
-  const isDark      = typeof window !== "undefined" && window.matchMedia("(prefers-color-scheme: dark)").matches;
-  const gridColor   = isDark ? "rgba(255,255,255,.06)" : "rgba(0,0,0,.06)";
-  const tickColor   = isDark ? "#9ca3af" : "#6b7280";
+  // ── Awareness Walk charts ────────────────────────────────────────────────
 
-  // ── Navigation — same query-param shape as the original ──────────────────
+  useChart(
+    awAttendingRef,
+    donutConfig(awarenessWalk.attendingYes, awarenessWalk.attendingMaybe),
+    [awarenessWalk.attendingYes, awarenessWalk.attendingMaybe, chartReady]
+  );
+  useChart(awAgeRef, barConfig(awarenessWalk.ageRangeBreakdown, false, tickColor, gridColor), [
+    awarenessWalk.ageRangeBreakdown,
+    chartReady,
+  ]);
+  useChart(awRegisteringAsRef, barConfig(awarenessWalk.registeringAsBreakdown, true, tickColor, gridColor), [
+    awarenessWalk.registeringAsBreakdown,
+    chartReady,
+  ]);
+  useChart(awTshirtRef, barConfig(awarenessWalk.tshirtSizeBreakdown, false, tickColor, gridColor), [
+    awarenessWalk.tshirtSizeBreakdown,
+    chartReady,
+  ]);
 
-  function goToOverviewDetail(item: DashboardOverviewStat) {
-    const params = new URLSearchParams({
-      type: "overview",
-      title: item.title,
-      date: selectedDate,
-      dashboardDate,
-      dayName,
-      programme,
-      venue,
-      period,
-    });
-    router.push(`/icw/dashboard-detail?${params.toString()}`);
-  }
-
-  function goToRoomMetricDetail(item: RoomMetric) {
-    const params = new URLSearchParams({
-      type: "room-metric",
-      metric: item.metric,
-      date: selectedDate,
-      dashboardDate,
-      dayName,
-      programme,
-      venue,
-      period,
-    });
-    router.push(`/icw/dashboard-detail?${params.toString()}`);
-  }
-
-  // Helper — look up a stat object (with fallback) for KPI cards
-  function statOrFallback(title: string, value: number): DashboardOverviewStat {
-    return stats.find((s) => s.title === title) ?? { title, value: String(value) };
-  }
-
-  // ── Charts ────────────────────────────────────────────────────────────────
-
-  useChart(donutRef, {
-    type: "doughnut",
-    data: {
-      labels: ["Present", "Absent"],
-      datasets: [{ data: [present, absent], backgroundColor: ["#059669", "#f43f5e"], borderWidth: 0, hoverOffset: 4 }],
-    },
-    options: {
-      responsive: true, maintainAspectRatio: false, cutout: "68%",
-      plugins: { legend: { display: false }, tooltip: { callbacks: { label: (ctx: any) => ` ${ctx.label}: ${ctx.raw}` } } },
-    },
-  }, [present, absent, chartReady]);
-
-  useChart(genderRef, {
-    type: "bar",
-    data: {
-      labels: ["Male", "Female"],
-      datasets: [
-        { label: "Accredited", data: [accMale, accFemale], backgroundColor: "#6366f1", borderRadius: 4, barPercentage: 0.45 },
-        { label: "Present",    data: [malePresent, femalePresent], backgroundColor: "#059669", borderRadius: 4, barPercentage: 0.45 },
-      ],
-    },
-    options: {
-      responsive: true, maintainAspectRatio: false,
-      plugins: { legend: { display: false } },
-      scales: {
-        x: { ticks: { color: tickColor, font: { size: 11 } }, grid: { display: false } },
-        y: { ticks: { color: tickColor, font: { size: 10 } }, grid: { color: gridColor }, border: { display: false } },
-      },
-    },
-  }, [accMale, accFemale, malePresent, femalePresent, chartReady]);
-
-  useChart(opsRef, {
-    type: "bar",
-    data: {
-      labels: ["Meals served", "Rooms checked", "Rooms assigned"],
-      datasets: [{ data: [meals, Number(roomsChecked), Number(roomsAssigned)], backgroundColor: ["#0ea5e9", "#f59e0b", "#a78bfa"], borderRadius: 4, barPercentage: 0.55 }],
-    },
-    options: {
-      responsive: true, maintainAspectRatio: false,
-      plugins: { legend: { display: false } },
-      scales: {
-        x: { ticks: { color: tickColor, font: { size: 10 } }, grid: { display: false } },
-        y: { ticks: { color: tickColor, font: { size: 10 } }, grid: { color: gridColor }, border: { display: false } },
-      },
-    },
-  }, [meals, roomsChecked, roomsAssigned, chartReady]);
-
-  useChart(trendRef, {
-    type: "line",
-    data: {
-      labels: trend.map((t) => t.date),
-      datasets: [
-        { label: "Present", data: trend.map((t) => t.present), borderColor: "#059669", backgroundColor: "rgba(5,150,105,.08)", fill: true, tension: 0.35, pointRadius: 4, pointBackgroundColor: "#059669", pointBorderColor: "#fff", pointBorderWidth: 2 },
-        { label: "Absent",  data: trend.map((t) => t.absent),  borderColor: "#f43f5e", backgroundColor: "rgba(244,63,94,.06)", fill: true, tension: 0.35, pointRadius: 4, pointBackgroundColor: "#f43f5e", pointBorderColor: "#fff", pointBorderWidth: 2, borderDash: [4, 3] },
-      ],
-    },
-    options: {
-      responsive: true, maintainAspectRatio: false,
-      plugins: { legend: { display: false } },
-      scales: {
-        x: { ticks: { color: tickColor, font: { size: 11 } }, grid: { display: false } },
-        y: { ticks: { color: tickColor, font: { size: 10 } }, grid: { color: gridColor }, border: { display: false } },
-      },
-    },
-  }, [trend, chartReady]);
-
-  useChart(supBarRef, {
-    type: "bar",
-    data: {
-      labels: supervisorRows.slice(0, 8).map((s) => s.supervisorName),
-      datasets: [{ data: supervisorRows.slice(0, 8).map((s) => s.attendanceCount), backgroundColor: "#059669", borderRadius: 4, barPercentage: 0.6 }],
-    },
-    options: {
-      indexAxis: "y",
-      responsive: true, maintainAspectRatio: false,
-      plugins: { legend: { display: false } },
-      scales: {
-        x: { ticks: { color: tickColor, font: { size: 11 } }, grid: { color: gridColor }, border: { display: false } },
-        y: {
-          ticks: {
-            color: tickColor, font: { size: 11 },
-            callback: (_v: any, i: number) => {
-              const name = supervisorRows[i]?.supervisorName ?? "";
-              return name.length > 14 ? name.slice(0, 14) + "…" : name;
-            },
-          },
-          grid: { display: false },
-        },
-      },
-    },
-  }, [supervisorRows, chartReady]);
-
-  // ── Loading state ─────────────────────────────────────────────────────────
+  // ── Loading state ────────────────────────────────────────────────────────
 
   if (loading) {
     return (
@@ -517,253 +480,237 @@ export default function Dashboard() {
     );
   }
 
-  // ── Render ────────────────────────────────────────────────────────────────
-
   return (
     <Layout>
       <ChartScriptLoader onLoad={() => setChartReady(true)} />
 
       {/* Header banner */}
-      <div className="rounded-3xl bg-gradient-to-r from-green-900 via-green-800 to-green-700 text-white shadow-xl p-5 sm:p-7 mb-6">
+      <div className="rounded-3xl text-white shadow-xl p-5 sm:p-7 mb-6" style={{ backgroundColor: BRAND }}>
         <div className="flex flex-col gap-5 xl:flex-row xl:items-end xl:justify-between">
           <div className="max-w-2xl">
             <span className="inline-flex items-center px-3 py-1 text-[10px] font-semibold tracking-widest uppercase rounded-full bg-white/15 mb-3">
-              Central operations view
+              Campaign registrations overview
             </span>
-            <h1 className="text-xl sm:text-2xl font-bold leading-tight">
-              International Cancer Week Central Dashboard
-            </h1>
-            <p className="mt-2 text-sm text-white/75">
-              Historical command snapshot — attendance, incidents, meals &amp; certificates.
+            <h1 className="text-xl sm:text-2xl font-bold leading-tight">High on Life, Not on Drugs</h1>
+            <p className="mt-2 text-sm text-white/80">
+              Registration activity across The Living Room Conversation and the Awareness Walk.
             </p>
             {error && (
               <p className="mt-3 text-sm text-red-100 bg-red-500/20 border border-red-200/20 rounded-xl px-3 py-2 inline-block">
                 {error}
               </p>
             )}
-            <div className="mt-4 flex flex-col sm:flex-row gap-3 sm:items-end">
-              <div className="flex flex-col gap-1">
-                <label className="text-xs text-white/70">Filter by date</label>
-                <input
-                  type="date"
-                  value={selectedDate}
-                  onChange={(e) => { setSelectedDate(e.target.value); fetchDashboard(e.target.value, true); }}
-                  className="rounded-xl border border-white/30 bg-white/15 text-white px-4 py-2 text-sm focus:outline-none focus:border-white/60"
-                />
-              </div>
+            <div className="mt-4">
               <button
                 type="button"
-                onClick={() => fetchDashboard(selectedDate, true)}
+                onClick={() => fetchDashboard(true)}
                 disabled={refreshing}
-                className="rounded-xl bg-white text-green-900 font-semibold text-sm px-5 py-2 hover:bg-green-50 transition disabled:opacity-60"
+                className="rounded-xl bg-white font-semibold text-sm px-5 py-2 hover:opacity-90 transition disabled:opacity-60"
+                style={{ color: BRAND }}
               >
-                {refreshing ? "Loading..." : "Apply"}
+                {refreshing ? "Refreshing..." : "Refresh"}
               </button>
             </div>
           </div>
 
           <div className="grid grid-cols-2 gap-3 w-full xl:w-[460px]">
-            <SmallInfoCard label="Programme"      value={programme}                    icon={<ClipboardList className="w-4 h-4" />} />
-            <SmallInfoCard label="Venue"          value={venue}                        icon={<MapPin className="w-4 h-4" />} />
-            <SmallInfoCard label="Period"         value={period}                       icon={<CalendarDays className="w-4 h-4" />} />
-            <SmallInfoCard label="Dashboard date" value={`${dashboardDate} · ${dayName}`} icon={<Building2 className="w-4 h-4" />} />
+            <SmallInfoCard label="Living Room" value="Sat, 11 Jul · 1PM" icon={<Sparkles className="w-4 h-4" />} />
+            <SmallInfoCard label="Awareness Walk" value="Sat, 18 Jul · 9AM" icon={<Footprints className="w-4 h-4" />} />
+            <SmallInfoCard label="Living Room Venue" value="The Nest Gardens, Guzape" icon={<MapPin className="w-4 h-4" />} />
+            <SmallInfoCard label="Walk Venue" value="NDLEA Head Office" icon={<MapPin className="w-4 h-4" />} />
           </div>
         </div>
       </div>
 
-      {/* Top KPI strip — 4 primary metrics, all clickable */}
-      <div className="grid grid-cols-2 xl:grid-cols-4 gap-4 mb-6">
+      {/* Combined overview KPIs */}
+      <div className="grid grid-cols-2 xl:grid-cols-4 gap-4 mb-8">
         <KpiCard
-          label="Total accredited"
-          value={total}
-          note="Registered participants"
-          accentColor="#059669"
-          icon={<Users className="w-5 h-5 text-emerald-600" />}
-          onClick={() => goToOverviewDetail(statOrFallback("Total Accredited Participants", total))}
+          label="Total registrations"
+          value={totalRegistrations}
+          note="Across both events"
+          icon={<Users className="w-5 h-5" style={{ color: BRAND }} />}
         />
         <KpiCard
-          label="Present today"
-          value={present}
-          note={`${attendancePct} attendance rate`}
-          accentColor="#0ea5e9"
-          icon={<UserCheck className="w-5 h-5 text-sky-500" />}
-          onClick={() => goToOverviewDetail(statOrFallback("Total Present for Selected Date", present))}
+          label="Spots remaining"
+          value={totalSpotsRemaining}
+          note={`Of ${totalCapacity} combined capacity`}
+          icon={<Ticket className="w-5 h-5" style={{ color: BRAND }} />}
         />
         <KpiCard
-          label="Absent today"
-          value={absent}
-          note="Unaccounted"
-          accentColor="#f43f5e"
-          icon={<UserX className="w-5 h-5 text-rose-500" />}
-          onClick={() => goToOverviewDetail(statOrFallback("Total Absent for Selected Date", absent))}
+          label="Confirmed attending"
+          value={totalAttendingYes}
+          note='Answered "Yes"'
+          icon={<UserCheck className="w-5 h-5" style={{ color: BRAND }} />}
         />
         <KpiCard
-          label="Open incidents"
-          value={openIncidents}
-          note="Requires action"
-          accentColor="#f59e0b"
-          icon={<AlertTriangle className="w-5 h-5 text-amber-500" />}
-          onClick={() => goToOverviewDetail(statOrFallback("Open Incidents", openIncidents))}
+          label="Maybe attending"
+          value={livingRoom.attendingMaybe + awarenessWalk.attendingMaybe}
+          note='Answered "Maybe"'
+          icon={<HelpCircle className="w-5 h-5" style={{ color: BRAND }} />}
         />
       </div>
 
-      {/* Secondary overviewStats grid — remaining stats, all clickable */}
-      {stats.filter((s) => !TOP_KPI_TITLES.has(s.title)).length > 0 && (
-        <div className="grid grid-cols-2 xl:grid-cols-3 gap-4 mb-6">
-          {stats
-            .filter((s) => !TOP_KPI_TITLES.has(s.title))
-            .map((item) => {
-              const accent = ACCENT_MAP[item.title] ?? "#6b7280";
-              return (
-                <KpiCard
-                  key={item.title}
-                  label={item.title}
-                  value={item.value}
-                  note={item.note}
-                  accentColor={accent}
-                  icon={<span className="w-2.5 h-2.5 rounded-full" style={{ background: accent }} />}
-                  onClick={() => goToOverviewDetail(item)}
-                />
-              );
-            })}
-        </div>
-      )}
+      {/* ── Living Room Conversation section ───────────────────────────────── */}
+      <div className="flex items-center gap-2 mb-4">
+        <Sparkles className="w-5 h-5" style={{ color: BRAND }} />
+        <h2 className="text-lg font-bold text-gray-900 dark:text-white">The Living Room Conversation</h2>
+      </div>
 
-      {/* Three chart row */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 mb-6">
-        {/* Attendance donut */}
-        <div className="rounded-2xl bg-white dark:bg-gray-800 border border-gray-100 dark:border-gray-700 shadow-sm p-5">
-          <h2 className="text-sm font-medium text-gray-900 dark:text-white">Attendance split</h2>
-          <p className="text-xs text-gray-500 dark:text-gray-400 mb-4">Present vs absent · selected date</p>
-          <div className="relative h-48">
-            <canvas ref={donutRef} role="img" aria-label={`Present ${present}, Absent ${absent}`}>
-              Present {present}, Absent {absent}.
-            </canvas>
-          </div>
-          <div className="mt-3 flex justify-center gap-5 text-xs text-gray-500 dark:text-gray-400">
-            <span className="flex items-center gap-1.5">
-              <span className="w-2.5 h-2.5 rounded-sm bg-emerald-600 shrink-0" />
-              Present <strong className="text-gray-900 dark:text-white ml-1">{present}</strong>
-            </span>
-            <span className="flex items-center gap-1.5">
-              <span className="w-2.5 h-2.5 rounded-sm bg-rose-500 shrink-0" />
-              Absent <strong className="text-gray-900 dark:text-white ml-1">{absent}</strong>
-            </span>
-          </div>
-        </div>
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-4">
+        <CapacityCard label="Registrations" filled={livingRoom.totalRegistrations} capacity={livingRoom.capacity} />
+        <KpiCard
+          label="Attending: Yes"
+          value={livingRoom.attendingYes}
+          icon={<UserCheck className="w-5 h-5" style={{ color: BRAND }} />}
+        />
+        <KpiCard
+          label="Attending: Maybe"
+          value={livingRoom.attendingMaybe}
+          icon={<HelpCircle className="w-5 h-5" style={{ color: BRAND }} />}
+        />
+      </div>
 
-        {/* Gender grouped bar */}
-        <div className="rounded-2xl bg-white dark:bg-gray-800 border border-gray-100 dark:border-gray-700 shadow-sm p-5">
-          <h2 className="text-sm font-medium text-gray-900 dark:text-white">Gender breakdown</h2>
-          <p className="text-xs text-gray-500 dark:text-gray-400 mb-4">Accredited vs present by gender</p>
-          <div className="relative h-48">
-            <canvas ref={genderRef} role="img" aria-label={`Accredited: ${accMale} male, ${accFemale} female. Present: ${malePresent} male, ${femalePresent} female.`}>
-              Accredited: {accMale} male, {accFemale} female. Present: {malePresent} male, {femalePresent} female.
-            </canvas>
-          </div>
-          <div className="mt-3 flex justify-center gap-5 text-xs text-gray-500 dark:text-gray-400">
-            <span className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-sm bg-indigo-500 shrink-0" />Accredited</span>
-            <span className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-sm bg-emerald-600 shrink-0" />Present</span>
-          </div>
-        </div>
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 mb-4">
+        <ChartCard
+          title="Attending"
+          subtitle="Yes vs maybe"
+          canvasRef={lrAttendingRef}
+          ariaLabel="Attending breakdown"
+          empty={livingRoom.attendingYes + livingRoom.attendingMaybe === 0}
+          legend={[
+            { color: BRAND, label: "Yes" },
+            { color: "#d7dafa", label: "Maybe" },
+          ]}
+        />
+        <ChartCard
+          title="Age range"
+          subtitle="Registrants by age"
+          canvasRef={lrAgeRef}
+          ariaLabel="Age range breakdown"
+          empty={livingRoom.ageRangeBreakdown.length === 0}
+        />
+        <ChartCard
+          title="Gender"
+          subtitle="Registrants by gender"
+          canvasRef={lrGenderRef}
+          ariaLabel="Gender breakdown"
+          empty={livingRoom.genderBreakdown.length === 0}
+        />
+      </div>
 
-        {/* Ops bar */}
-        <div className="rounded-2xl bg-white dark:bg-gray-800 border border-gray-100 dark:border-gray-700 shadow-sm p-5">
-          <h2 className="text-sm font-medium text-gray-900 dark:text-white">Meals &amp; rooms</h2>
-          <p className="text-xs text-gray-500 dark:text-gray-400 mb-4">Operational metrics · today</p>
-          <div className="relative h-48">
-            <canvas ref={opsRef} role="img" aria-label={`Meals: ${meals}, Rooms checked: ${roomsChecked}, Rooms assigned: ${roomsAssigned}`}>
-              Meals: {meals}, Rooms checked: {roomsChecked}, Rooms assigned: {roomsAssigned}.
-            </canvas>
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 mb-4">
+        <div className="lg:col-span-1">
+          <ChartCard
+            title="What best describes you?"
+            subtitle="By category"
+            canvasRef={lrDescriptionRef}
+            ariaLabel="Category breakdown"
+            empty={livingRoom.descriptionBreakdown.length === 0}
+          />
+        </div>
+        <ChartCard
+          title="How they heard about it"
+          subtitle="Referral source"
+          canvasRef={lrHearAboutRef}
+          ariaLabel="Referral source breakdown"
+          empty={livingRoom.hearAboutBreakdown.length === 0}
+        />
+        <ChartCard
+          title="Photo/video consent"
+          subtitle="Yes vs no"
+          canvasRef={lrConsentRef}
+          ariaLabel="Photo consent breakdown"
+          empty={livingRoom.photoConsentBreakdown.length === 0}
+        />
+      </div>
+
+      <div className="rounded-2xl bg-white dark:bg-gray-800 border border-gray-100 dark:border-gray-700 shadow-sm p-5 mb-10">
+        <div className="flex items-center gap-2 mb-1">
+          <Mail className="w-4 h-4 text-gray-400" />
+          <h3 className="text-sm font-medium text-gray-900 dark:text-white">Recent registrations</h3>
+        </div>
+        <p className="text-xs text-gray-500 dark:text-gray-400 mb-4">Most recent Living Room Conversation sign-ups</p>
+        <RecentRegistrationsTable rows={livingRoom.recentRegistrations} />
+      </div>
+
+      {/* ── Awareness Walk section ─────────────────────────────────────────── */}
+      <div className="flex items-center gap-2 mb-4">
+        <Footprints className="w-5 h-5" style={{ color: BRAND }} />
+        <h2 className="text-lg font-bold text-gray-900 dark:text-white">Awareness Walk</h2>
+      </div>
+
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-4">
+        <CapacityCard label="Registrations" filled={awarenessWalk.totalRegistrations} capacity={awarenessWalk.capacity} />
+        <KpiCard
+          label="Attending: Yes"
+          value={awarenessWalk.attendingYes}
+          icon={<UserCheck className="w-5 h-5" style={{ color: BRAND }} />}
+        />
+        <KpiCard
+          label="Attending: Maybe"
+          value={awarenessWalk.attendingMaybe}
+          icon={<HelpCircle className="w-5 h-5" style={{ color: BRAND }} />}
+        />
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 mb-4">
+        <ChartCard
+          title="Attending"
+          subtitle="Yes vs maybe"
+          canvasRef={awAttendingRef}
+          ariaLabel="Attending breakdown"
+          empty={awarenessWalk.attendingYes + awarenessWalk.attendingMaybe === 0}
+          legend={[
+            { color: BRAND, label: "Yes" },
+            { color: "#d7dafa", label: "Maybe" },
+          ]}
+        />
+        <ChartCard
+          title="Age range"
+          subtitle="Registrants by age"
+          canvasRef={awAgeRef}
+          ariaLabel="Age range breakdown"
+          empty={awarenessWalk.ageRangeBreakdown.length === 0}
+        />
+        <ChartCard
+          title="Registering as"
+          subtitle="Individual, school, group, etc."
+          canvasRef={awRegisteringAsRef}
+          ariaLabel="Registering-as breakdown"
+          empty={awarenessWalk.registeringAsBreakdown.length === 0}
+        />
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 mb-4">
+        <ChartCard
+          title="T-shirt sizes"
+          subtitle="For provisioning"
+          canvasRef={awTshirtRef}
+          ariaLabel="T-shirt size breakdown"
+          empty={awarenessWalk.tshirtSizeBreakdown.length === 0}
+        />
+        <div className="lg:col-span-2 rounded-2xl bg-white dark:bg-gray-800 border border-gray-100 dark:border-gray-700 shadow-sm p-5 flex items-center gap-4">
+          <div
+            className="w-11 h-11 rounded-xl flex items-center justify-center shrink-0"
+            style={{ backgroundColor: `${BRAND}20`, color: BRAND }}
+          >
+            <ShieldCheck className="w-5 h-5" />
           </div>
-          <div className="mt-3 flex justify-center gap-4 text-xs text-gray-500 dark:text-gray-400">
-            {[{ color: "#0ea5e9", label: "Meals" }, { color: "#f59e0b", label: "Checked" }, { color: "#a78bfa", label: "Assigned" }].map((item) => (
-              <span key={item.label} className="flex items-center gap-1.5">
-                <span className="w-2.5 h-2.5 rounded-sm shrink-0" style={{ background: item.color }} />
-                {item.label}
-              </span>
-            ))}
-          </div>
+          <p className="text-xs text-gray-500 dark:text-gray-400 leading-relaxed">
+            Emergency contact details and medical conditions are collected per registrant but
+            aren't summarized here for privacy reasons — view individual registration records for
+            that information if needed on the day of the walk.
+          </p>
         </div>
       </div>
 
-      {/* Trend line */}
-      <div className="rounded-2xl bg-white dark:bg-gray-800 border border-gray-100 dark:border-gray-700 shadow-sm p-5 mb-6">
-        <div className="flex items-center justify-between mb-1">
-          <h2 className="text-sm font-medium text-gray-900 dark:text-white">Attendance trend</h2>
-          <div className="flex gap-4 text-xs text-gray-500 dark:text-gray-400">
-            <span className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-sm bg-emerald-600 shrink-0" />Present</span>
-            <span className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-sm bg-rose-500 shrink-0" />Absent</span>
-          </div>
+      <div className="rounded-2xl bg-white dark:bg-gray-800 border border-gray-100 dark:border-gray-700 shadow-sm p-5 mb-8">
+        <div className="flex items-center gap-2 mb-1">
+          <Mail className="w-4 h-4 text-gray-400" />
+          <h3 className="text-sm font-medium text-gray-900 dark:text-white">Recent registrations</h3>
         </div>
-        <p className="text-xs text-gray-500 dark:text-gray-400 mb-4">Daily present vs absent across the programme period</p>
-        {trend.length === 0 ? (
-          <div className="h-44 flex items-center justify-center text-sm text-gray-400 dark:text-gray-500">
-            No trend data available yet.
-          </div>
-        ) : (
-          <div className="relative h-44">
-            <canvas ref={trendRef} role="img" aria-label="Line chart of daily attendance trend">
-              Attendance trend across programme period.
-            </canvas>
-          </div>
-        )}
-      </div>
-
-      {/* Bottom row */}
-      <div className="grid grid-cols-1 xl:grid-cols-3 gap-4 mb-8">
-
-        {/* Supervisor horizontal bar chart */}
-        {/* <div className="xl:col-span-2 rounded-2xl bg-white dark:bg-gray-800 border border-gray-100 dark:border-gray-700 shadow-sm p-5">
-          <h2 className="text-sm font-medium text-gray-900 dark:text-white mb-1">Sub-CL attendance activity</h2>
-          <p className="text-xs text-gray-500 dark:text-gray-400 mb-4">Attendance scans per Sub-CL · selected date</p>
-          {supervisorRows.length === 0 ? (
-            <p className="text-sm text-gray-400 dark:text-gray-500 py-8 text-center">No supervisor activity for this date.</p>
-          ) : (
-            <>
-              <div className="relative" style={{ height: Math.max(supervisorRows.slice(0, 8).length * 44 + 24, 200) }}>
-                <canvas ref={supBarRef} role="img" aria-label="Horizontal bar chart of supervisor attendance scan counts">
-                  {supervisorRows.slice(0, 8).map((s) => `${s.supervisorName}: ${s.attendanceCount}`).join(", ")}.
-                </canvas>
-              </div>
-              <div className="mt-3 flex flex-wrap gap-2">
-                {supervisorRows.slice(0, 8).map((row) => (
-                  <div key={row.supervisorId} className="flex items-center gap-1.5 rounded-lg border border-gray-100 dark:border-gray-700 px-2.5 py-1.5">
-                    <span className="text-xs text-gray-700 dark:text-gray-300">{row.supervisorName}</span>
-                    <SupervisorActivityBadge status={row.status} />
-                  </div>
-                ))}
-              </div>
-            </>
-          )}
-        </div> */}
-
-        {/* Right column */}
-        <div className="flex flex-col gap-4">
-
-          {/* Incident snapshot */}
-          <div className="xl:col-span-2 rounded-2xl bg-white dark:bg-gray-800 border border-gray-100 dark:border-gray-700 shadow-sm p-5 flex-1">
-            <h2 className="text-sm font-medium text-gray-900 dark:text-white mb-1">Incident snapshot</h2>
-            <p className="text-xs text-gray-500 dark:text-gray-400 mb-4">By category · selected date</p>
-            {incidentSnapshot.length === 0 ? (
-              <p className="text-xs text-gray-400 dark:text-gray-500">No incidents recorded.</p>
-            ) : (
-              <div className="space-y-1">
-                {incidentSnapshot.map((row) => (
-                  <div key={row.category} className="flex items-center justify-between py-2 border-b border-gray-100 dark:border-gray-700 last:border-0">
-                    <span className="text-xs text-gray-700 dark:text-gray-300">{row.category}</span>
-                    <span className="text-xs font-semibold text-gray-900 dark:text-white">{row.count}</span>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-
-          
-
-   
-
-        </div>
+        <p className="text-xs text-gray-500 dark:text-gray-400 mb-4">Most recent Awareness Walk sign-ups</p>
+        <RecentRegistrationsTable rows={awarenessWalk.recentRegistrations} />
       </div>
     </Layout>
   );
